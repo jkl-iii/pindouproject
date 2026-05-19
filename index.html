@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>拼豆图纸生成器</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <section class="panel controls">
+        <div class="brand">
+          <h1>拼豆图纸生成器</h1>
+          <p>上传图片，匹配拼豆色号，生成可打印、可编辑的网格图纸。</p>
+        </div>
+
+        <label class="drop-zone" for="imageInput">
+          <input id="imageInput" type="file" accept="image/*" />
+          <span class="drop-title">选择图片</span>
+          <span id="fileName" class="drop-subtitle">支持 JPG / PNG / WebP</span>
+        </label>
+
+        <div class="field">
+          <span class="field-label">板型</span>
+          <div class="segmented" role="group" aria-label="选择板型">
+            <button data-mode="auto" type="button">自动</button>
+            <button class="active" data-size="52" type="button">小板 52</button>
+            <button data-size="78" type="button">中板 78</button>
+            <button data-size="104" type="button">大板 104</button>
+          </div>
+        </div>
+
+        <div class="field custom-size">
+          <label>
+            <span class="field-label">宽</span>
+            <input id="customWidth" type="number" min="8" max="160" value="52" />
+          </label>
+          <label>
+            <span class="field-label">高</span>
+            <input id="customHeight" type="number" min="8" max="160" value="52" />
+          </label>
+          <label>
+            <span class="field-label">自动倾向</span>
+            <select id="autoQuality">
+              <option value="balanced">均衡</option>
+              <option value="small">省豆</option>
+              <option value="large">高清</option>
+            </select>
+          </label>
+        </div>
+
+        <p id="autoHint" class="hint">自动尺寸会按图片比例和细节复杂度推荐宽高。</p>
+
+        <div class="field two-col">
+          <label>
+            <span class="field-label">适配方式</span>
+            <select id="fitMode">
+              <option value="cover">裁切铺满</option>
+              <option value="contain">完整留边</option>
+            </select>
+          </label>
+          <label>
+            <span class="field-label">最多颜色</span>
+            <input id="maxColors" type="number" min="2" max="221" value="80" />
+          </label>
+        </div>
+
+        <div class="field">
+          <span class="field-label">色板</span>
+          <select id="palettePreset"></select>
+          <div class="inline-actions">
+            <button id="importPaletteBtn" type="button">导入色板</button>
+            <button id="removePaletteBtn" type="button" hidden>删除自定义</button>
+          </div>
+          <input id="paletteFileInput" type="file" accept=".json,.csv,.txt,application/json,text/csv,text/plain" hidden />
+          <p id="paletteMeta" class="hint">内置多品牌色板，也可导入 JSON / CSV 自定义色卡。</p>
+        </div>
+
+        <div class="field">
+          <span class="field-label">题材预设</span>
+          <select id="colorStrategy">
+            <option value="portrait">人像</option>
+            <option value="animal">动物</option>
+            <option value="landscape">风景</option>
+            <option value="graphic">插画 / 标志</option>
+            <option value="distance">纯色差</option>
+          </select>
+          <p id="strategyHint" class="hint">优先肤色、五官、头发边缘和高光，适合头像、半身照和人物插画。</p>
+        </div>
+
+        <div class="toggles">
+          <label><input id="showCodes" type="checkbox" checked /> 显示色号</label>
+          <label><input id="dither" type="checkbox" /> 扩散抖动</label>
+          <label><input id="whiteToEmpty" type="checkbox" checked /> 白底留空</label>
+        </div>
+
+        <div class="actions">
+          <button id="renderBtn" class="primary" type="button">生成图纸</button>
+          <button id="downloadBtn" type="button" disabled>下载 PNG</button>
+        </div>
+
+        <div class="meta">
+          <div><strong id="boardMeta">52 x 52</strong><span>图纸尺寸</span></div>
+          <div><strong id="colorMeta">0</strong><span>使用颜色</span></div>
+          <div><strong id="beadMeta">0</strong><span>豆子数量</span></div>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <div class="toolbar">
+          <div>
+            <h2>图纸预览</h2>
+            <p>粗线每 10 格，虚线每 5 格，方便拼板和打印。</p>
+          </div>
+          <div class="zoom">
+            <button id="zoomOut" type="button" aria-label="缩小">-</button>
+            <span id="zoomText">100%</span>
+            <button id="zoomIn" type="button" aria-label="放大">+</button>
+          </div>
+        </div>
+
+        <div id="canvasWrap" class="canvas-wrap">
+          <canvas id="patternCanvas" width="900" height="900"></canvas>
+          <div id="emptyState" class="empty-state">上传图片后生成拼豆图纸</div>
+        </div>
+
+        <aside class="palette-panel">
+          <div class="palette-head">
+            <h2>用色统计</h2>
+            <button id="copyStats" type="button" disabled>复制清单</button>
+          </div>
+          <div class="replace-panel">
+            <label>
+              <span>替换</span>
+              <select id="replaceFrom"></select>
+            </label>
+            <label>
+              <span>换成</span>
+              <select id="replaceTo"></select>
+            </label>
+            <button id="replaceBtn" type="button" disabled>替换颜色</button>
+          </div>
+          <div id="cellEditor" class="cell-editor" hidden>
+            <div class="cell-editor-head">
+              <div>
+                <strong>单格改色</strong>
+                <span id="selectedCellInfo">未选择格子</span>
+              </div>
+              <button id="clearCellBtn" type="button">清空</button>
+            </div>
+            <label class="region-toggle">
+              <input id="regionMode" type="checkbox" />
+              连片调整
+            </label>
+            <div>
+              <span class="editor-label">先选色系</span>
+              <div id="groupPicker" class="group-picker"></div>
+            </div>
+            <div>
+              <span class="editor-label">再选色号</span>
+              <div id="colorPicker" class="color-picker"></div>
+            </div>
+          </div>
+          <div id="statsList" class="stats-list"></div>
+        </aside>
+      </section>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>
