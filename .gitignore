@@ -1,0 +1,4 @@
+server.out.log
+server.err.log
+.vercel/
+node_modules/
