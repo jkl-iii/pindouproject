@@ -325,7 +325,7 @@ const state = {
   size: 52,
   width: 52,
   height: 52,
-  sizeMode: "fixed",
+  sizeMode: "auto",
   zoom: 1,
   cells: [],
   details: [],
@@ -390,12 +390,9 @@ const ctx = els.canvas.getContext("2d", { willReadFrequently: true });
 els.input.addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
-  state.fileName = file.name;
-  resetManualOverrides();
-  els.fileName.textContent = file.name;
-  state.image = await loadImage(file);
-  renderPattern();
+  await applyImageFile(file);
 });
+document.addEventListener("paste", handleImagePaste);
 
 document.querySelectorAll("[data-size], [data-mode='auto']").forEach((button) => {
   button.addEventListener("click", () => {
@@ -468,9 +465,8 @@ function initializePaletteCatalog() {
     ...customPalettes,
   ];
   renderPaletteOptions();
-  const savedId = localStorage.getItem(ACTIVE_PALETTE_STORAGE_KEY);
   const fallbackId = paletteCatalog[0]?.id;
-  setActivePalette(savedId && paletteCatalog.some((item) => item.id === savedId) ? savedId : fallbackId, false);
+  setActivePalette(state.activePaletteId || fallbackId, false);
 }
 
 function currentPaletteEntry() {
@@ -830,6 +826,148 @@ function renderStrategyHint() {
   els.strategyHint.textContent = STRATEGY_HINTS[els.colorStrategy.value] || STRATEGY_HINTS.portrait;
 }
 
+async function applyImageFile(file, options = {}) {
+  if (!file || !isSupportedImageFile(file)) return false;
+  const { preserveInput = false } = options;
+  state.fileName = file.name || buildClipboardImageName(file.type);
+  resetManualOverrides();
+  els.fileName.textContent = state.fileName;
+  state.image = await loadImage(file);
+  if (!preserveInput) {
+    els.input.value = "";
+  }
+  renderPattern();
+  return true;
+}
+
+async function handleImagePaste(event) {
+  if (shouldIgnorePasteTarget(event.target)) return;
+  const file = await extractImageFromClipboard(event.clipboardData);
+  if (!file) return;
+  event.preventDefault();
+  try {
+    await applyImageFile(file);
+  } catch (error) {
+    console.error("Failed to load pasted image", error);
+  }
+}
+
+function shouldIgnorePasteTarget(target) {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest("input, textarea, [contenteditable='true'], [contenteditable='']"));
+}
+
+async function extractImageFromClipboard(clipboardData) {
+  const directFile = extractClipboardImageFile(clipboardData);
+  if (directFile) return directFile;
+
+  const htmlFile = await extractClipboardHtmlImage(clipboardData);
+  if (htmlFile) return htmlFile;
+
+  return await readClipboardImageViaApi();
+}
+
+function extractClipboardImageFile(clipboardData) {
+  if (!clipboardData) return null;
+
+  const itemList = Array.from(clipboardData.items || []);
+  for (const item of itemList) {
+    if (item.kind !== "file" || !item.type.startsWith("image/")) continue;
+    const file = item.getAsFile?.();
+    if (!file) continue;
+    return ensureClipboardFileName(file);
+  }
+
+  const files = Array.from(clipboardData.files || []);
+  for (const file of files) {
+    if (!isSupportedImageFile(file)) continue;
+    return ensureClipboardFileName(file);
+  }
+
+  return null;
+}
+
+async function extractClipboardHtmlImage(clipboardData) {
+  if (!clipboardData?.getData) return null;
+  const html = clipboardData.getData("text/html");
+  if (!html) return null;
+  const src = extractImageSrcFromHtml(html);
+  if (!src) return null;
+  return await fileFromImageSource(src);
+}
+
+function extractImageSrcFromHtml(html) {
+  try {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const image = doc.querySelector("img");
+    return image?.getAttribute("src") || "";
+  } catch {
+    return "";
+  }
+}
+
+async function fileFromImageSource(src) {
+  if (!src) return null;
+  if (src.startsWith("data:image/")) {
+    return dataUrlToFile(src);
+  }
+  if (/^(blob:|https?:)/i.test(src)) {
+    try {
+      const response = await fetch(src);
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/")) return null;
+      return ensureClipboardFileName(new File([blob], buildClipboardImageName(blob.type), { type: blob.type }));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function dataUrlToFile(dataUrl) {
+  const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  const [, type, payload] = match;
+  const binary = atob(payload);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return ensureClipboardFileName(new File([bytes], buildClipboardImageName(type), { type }));
+}
+
+async function readClipboardImageViaApi() {
+  if (!navigator.clipboard?.read) return null;
+  try {
+    const items = await navigator.clipboard.read();
+    for (const item of items) {
+      const imageType = item.types.find((type) => type.startsWith("image/"));
+      if (!imageType) continue;
+      const blob = await item.getType(imageType);
+      return ensureClipboardFileName(new File([blob], buildClipboardImageName(imageType), { type: imageType }));
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function ensureClipboardFileName(file) {
+  if (file.name) return file;
+  return new File([file], buildClipboardImageName(file.type), { type: file.type || "image/png" });
+}
+
+function buildClipboardImageName(type = "image/png") {
+  const ext = type.split("/")[1] || "png";
+  return `clipboard-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
+}
+
+function isSupportedImageFile(file) {
+  if (!file) return false;
+  if (file.type?.startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(file.name || "");
+}
+
 async function loadDemoIfRequested() {
   const demo = new URLSearchParams(location.search).get("demo");
   if (!demo) return;
@@ -925,8 +1063,16 @@ function setDimensions(width, height, updateInputs = true) {
 function recommendSize(image, quality) {
   const ratio = image.width / image.height;
   const complexity = estimateImageComplexity(image);
-  const qualityBias = quality === "small" ? -14 : quality === "large" ? 18 : 0;
-  const base = clamp(Math.round(24 + complexity * 68 + qualityBias), 15, 104);
+  const resolutionScore = estimateImageResolutionScore(image);
+  const qualityBias = quality === "small" ? -16 : quality === "large" ? 22 : 0;
+  const orientationBoost = Math.abs(1 - ratio) < 0.18 ? 6 : 0;
+  const tinySourcePenalty = resolutionScore < 0.18 ? -18 : resolutionScore < 0.28 ? -10 : 0;
+  const simpleImagePenalty = complexity < 0.18 ? -8 : complexity < 0.28 ? -4 : 0;
+  const base = clamp(
+    Math.round(16 + resolutionScore * 58 + complexity * 54 + qualityBias + orientationBoost + tinySourcePenalty + simpleImagePenalty),
+    15,
+    132
+  );
   const longSide = snapSize(base);
   let width;
   let height;
@@ -941,7 +1087,15 @@ function recommendSize(image, quality) {
 
   width = clamp(width, 12, 132);
   height = clamp(height, 12, 132);
-  const reason = complexity < 0.32 ? "图像较简单，偏省豆" : complexity > 0.62 ? "细节较多，偏高清" : "细节适中";
+  const detailLevel = complexity * 0.56 + resolutionScore * 0.44;
+  const reason =
+    detailLevel < 0.3
+      ? "原图较小或细节较少，偏省豆"
+      : detailLevel > 0.72
+        ? "原图较大且细节丰富，建议大板"
+        : detailLevel > 0.5
+          ? "原图信息量较多，适合中大板"
+          : "原图信息量适中";
   return { width, height, reason };
 }
 
@@ -978,6 +1132,16 @@ function estimateImageComplexity(image) {
   }
 
   return clamp(edge / count / 95 + color / count / 520, 0, 1);
+}
+
+function estimateImageResolutionScore(image) {
+  const longSide = Math.max(image.width, image.height);
+  const shortSide = Math.min(image.width, image.height);
+  const area = image.width * image.height;
+  const longSideScore = clamp((Math.log2(Math.max(longSide, 16)) - Math.log2(32)) / (Math.log2(2048) - Math.log2(32)), 0, 1);
+  const shortSideScore = clamp((Math.log2(Math.max(shortSide, 16)) - Math.log2(24)) / (Math.log2(1536) - Math.log2(24)), 0, 1);
+  const areaScore = clamp((Math.log2(Math.max(area, 1024)) - Math.log2(32 * 32)) / (Math.log2(2048 * 2048) - Math.log2(32 * 32)), 0, 1);
+  return clamp(longSideScore * 0.45 + shortSideScore * 0.2 + areaScore * 0.35, 0, 1);
 }
 
 function sampleImage(image, width, height, fitMode) {

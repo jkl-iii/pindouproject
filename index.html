@@ -17,14 +17,14 @@
         <label class="drop-zone" for="imageInput">
           <input id="imageInput" type="file" accept="image/*" />
           <span class="drop-title">选择图片</span>
-          <span id="fileName" class="drop-subtitle">支持 JPG / PNG / WebP</span>
+          <span id="fileName" class="drop-subtitle">支持 JPG / PNG / WebP，也可直接 Ctrl + V 粘贴截图</span>
         </label>
 
         <div class="field">
           <span class="field-label">板型</span>
           <div class="segmented" role="group" aria-label="选择板型">
-            <button data-mode="auto" type="button">自动</button>
-            <button class="active" data-size="52" type="button">小板 52</button>
+            <button class="active" data-mode="auto" type="button">自动</button>
+            <button data-size="52" type="button">小板 52</button>
             <button data-size="78" type="button">中板 78</button>
             <button data-size="104" type="button">大板 104</button>
           </div>
@@ -42,26 +42,26 @@
           <label>
             <span class="field-label">自动倾向</span>
             <select id="autoQuality">
-              <option value="balanced">均衡</option>
+              <option value="balanced" selected>均衡</option>
               <option value="small">省豆</option>
               <option value="large">高清</option>
             </select>
           </label>
         </div>
 
-        <p id="autoHint" class="hint">自动尺寸会按图片比例和细节复杂度推荐宽高。</p>
+        <p id="autoHint" class="hint">默认自动推荐尺寸；支持直接 Ctrl + V 粘贴截图，生成前可继续调整参数。</p>
 
         <div class="field two-col">
           <label>
             <span class="field-label">适配方式</span>
             <select id="fitMode">
               <option value="cover">裁切铺满</option>
-              <option value="contain">完整留边</option>
+              <option value="contain" selected>完整留边</option>
             </select>
           </label>
           <label>
             <span class="field-label">最多颜色</span>
-            <input id="maxColors" type="number" min="2" max="221" value="80" />
+            <input id="maxColors" type="number" min="2" max="221" value="221" />
           </label>
         </div>
 
@@ -83,9 +83,9 @@
             <option value="animal">动物</option>
             <option value="landscape">风景</option>
             <option value="graphic">插画 / 标志</option>
-            <option value="distance">纯色差</option>
+            <option value="distance" selected>纯色差</option>
           </select>
-          <p id="strategyHint" class="hint">优先肤色、五官、头发边缘和高光，适合头像、半身照和人物插画。</p>
+          <p id="strategyHint" class="hint">仅按综合色差匹配，不加入题材偏置，适合图标、像素稿和手工精修前的基准版本。</p>
         </div>
 
         <div class="toggles">
@@ -121,7 +121,7 @@
 
         <div id="canvasWrap" class="canvas-wrap">
           <canvas id="patternCanvas" width="900" height="900"></canvas>
-          <div id="emptyState" class="empty-state">上传图片后生成拼豆图纸</div>
+          <div id="emptyState" class="empty-state">上传图片后生成拼豆图纸，也可直接 Ctrl + V 粘贴截图。</div>
         </div>
 
         <aside class="palette-panel">
